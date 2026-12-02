@@ -68,6 +68,9 @@ private data class GesturePrefsInfo(
     val twoFingerSkipField: String,
     val twoFingerDoubleTapField: String,
     val centerSubPosField: FieldReference,
+    val leftDoubleTapField: FieldReference,
+    val centerDoubleTapField: FieldReference,
+    val rightDoubleTapField: FieldReference,
 )
 
 private data class PlayerVmInfo(
@@ -133,13 +136,20 @@ private fun BytecodePatchContext.patchGesturePreferences(): GesturePrefsInfo {
         it.returnType == "V" && it.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/Object;")
     }
 
-    val centerSubIdx = insns.indexOfFirst {
-        it.opcode == Opcode.CONST_STRING &&
-            ((it as ReferenceInstruction).reference as StringReference).string == "center_vertical_subtitle_position_gesture"
+    fun findInitField(key: String): FieldReference {
+        val idx = insns.indexOfFirst {
+            it.opcode == Opcode.CONST_STRING &&
+                ((it as ReferenceInstruction).reference as StringReference).string == key
+        }
+        return (insns.drop(idx).first {
+            it.opcode == Opcode.IPUT_OBJECT
+        } as ReferenceInstruction).reference as FieldReference
     }
-    val centerSubPosField = (insns.drop(centerSubIdx).first {
-        it.opcode == Opcode.IPUT_OBJECT
-    } as ReferenceInstruction).reference as FieldReference
+
+    val centerSubPosField = findInitField("center_vertical_subtitle_position_gesture")
+    val leftDoubleTapField = findInitField("left_double_tap_gesture")
+    val centerDoubleTapField = findInitField("center_drag_gesture")
+    val rightDoubleTapField = findInitField("right_drag_gesture")
 
     val leftSingleTapField = "mpvrx_leftSingleTapGesture"
     val rightSingleTapField = "mpvrx_rightSingleTapGesture"
@@ -231,6 +241,9 @@ private fun BytecodePatchContext.patchGesturePreferences(): GesturePrefsInfo {
         twoFingerSkipField = twoFingerSkipField,
         twoFingerDoubleTapField = twoFingerDoubleTapField,
         centerSubPosField = centerSubPosField,
+        leftDoubleTapField = leftDoubleTapField,
+        centerDoubleTapField = centerDoubleTapField,
+        rightDoubleTapField = rightDoubleTapField,
     )
 }
 
@@ -245,21 +258,9 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
         it.returnType == prefsInfo.prefsClass.type && it.parameters.isEmpty()
     }
 
-    val prefsInitInsns = prefsInfo.prefsClass.methods.first { it.name == "<init>" }.instructions
-    fun findFieldForKey(key: String): FieldReference {
-        val keyIdx = prefsInitInsns.indexOfFirst {
-            it.opcode == Opcode.CONST_STRING &&
-                ((it as ReferenceInstruction).reference as StringReference).string == key
-        }
-        return (prefsInitInsns.drop(keyIdx).first {
-            it.opcode == Opcode.IPUT_OBJECT
-        } as ReferenceInstruction).reference as FieldReference
-    }
-
-    fun findTapHandler(key: String): MutableMethod {
-        val fieldRef = findFieldForKey(key)
+    fun findTapHandler(fieldRef: FieldReference): MutableMethod {
         return vmClass.methods.first { m ->
-            m.returnType == "V" && m.parameters.isEmpty() &&
+            m.returnType == "V" && m.parameterTypes.isEmpty() &&
                 m.instructions.any {
                     it.opcode == Opcode.IGET_OBJECT &&
                         ((it as ReferenceInstruction).reference as FieldReference).name == fieldRef.name &&
@@ -268,9 +269,9 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
         }
     }
 
-    val handleLeftTapMethod = findTapHandler("left_double_tap_gesture")
-    val handleCenterTapMethod = findTapHandler("center_drag_gesture")
-    val handleRightTapMethod = findTapHandler("right_drag_gesture")
+    val handleLeftTapMethod = findTapHandler(prefsInfo.leftDoubleTapField)
+    val handleCenterTapMethod = findTapHandler(prefsInfo.centerDoubleTapField)
+    val handleRightTapMethod = findTapHandler(prefsInfo.rightDoubleTapField)
 
     val pauseUnpauseMethod = (handleCenterTapMethod.instructions.first {
         it.opcode == Opcode.INVOKE_VIRTUAL &&
@@ -282,8 +283,7 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
     val handleLeftSingleTapName = "mpvrx_handleLeftSingleTap"
     val handleRightSingleTapName = "mpvrx_handleRightSingleTap"
 
-    fun addClonedTapMethod(newName: String, sourceMethod: MutableMethod, oldKey: String, newFieldName: String) {
-        val oldFieldRef = findFieldForKey(oldKey)
+    fun addClonedTapMethod(newName: String, sourceMethod: MutableMethod, oldFieldRef: FieldReference, newFieldName: String) {
         val cloned = MutableMethod(
             ImmutableMethod(
                 vmClass.type,
@@ -312,8 +312,8 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
         vmClass.methods.add(cloned)
     }
 
-    addClonedTapMethod(handleLeftSingleTapName, handleLeftTapMethod, "left_double_tap_gesture", prefsInfo.leftSingleTapField)
-    addClonedTapMethod(handleRightSingleTapName, handleRightTapMethod, "right_double_tap_gesture", prefsInfo.rightSingleTapField)
+    addClonedTapMethod(handleLeftSingleTapName, handleLeftTapMethod, prefsInfo.leftDoubleTapField, prefsInfo.leftSingleTapField)
+    addClonedTapMethod(handleRightSingleTapName, handleRightTapMethod, prefsInfo.rightDoubleTapField, prefsInfo.rightSingleTapField)
 
     val stepInsns = stepMethod.instructions
     val bookmarkMethod = (stepInsns.first {
