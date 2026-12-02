@@ -1172,10 +1172,14 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
     } as ReferenceInstruction).reference as MethodReference
 
     // Find Lm60; (Boolean toggle lambda) instantiated right before switchPrefCallIdx
-    val toggleNewIdx = insns.subList(centerSubIdx, switchPrefCallIdx).indexOfLast {
-        it.opcode == Opcode.NEW_INSTANCE
+    val toggleInitIdx = insns.subList(centerSubIdx, switchPrefCallIdx).indexOfLast {
+        it.opcode == Opcode.INVOKE_DIRECT &&
+            ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                mr.name == "<init>" &&
+                    mr.parameterTypes.map { p -> p.toString() } == listOf(prefsInfo.prefsClass.type, "B")
+            }
     } + centerSubIdx
-    val toggleLambdaType = ((insns[toggleNewIdx] as ReferenceInstruction).reference as TypeReference).type
+    val toggleLambdaType = ((insns[toggleInitIdx] as ReferenceInstruction).reference as MethodReference).definingClass
     val toggleLambdaClass = mutableClassDefBy(toggleLambdaType)
     val toggleInvoke = toggleLambdaClass.methods.first {
         it.name == "invoke" && it.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/Object;")

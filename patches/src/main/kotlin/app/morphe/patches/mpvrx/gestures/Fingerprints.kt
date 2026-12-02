@@ -44,8 +44,8 @@ internal object SeekStateToStringFingerprint : Fingerprint(
 )
 
 internal object PlayerControlsBoxFingerprint : Fingerprint(
-    returnType = "Ljava/lang/Object;",
-    parameters = listOf("Ljava/lang/Object;", "Ljava/lang/Object;", "Ljava/lang/Object;"),
+    returnType = "V",
+    parameters = listOf("I", "L"),
     filters = listOf(
         literal(0x1873a11a),
     ),
