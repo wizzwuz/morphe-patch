@@ -18,6 +18,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -682,8 +683,10 @@ private fun BytecodePatchContext.patchPlayerControls(
     boxMethod.addInstructions(
         seekbarBoolSetIdx + 3,
         """
-            if-eqz v$seekbarReg, :mpvrx_skip_dt_hide
-            iget-object v5, p0, ${boxClass.type}->${vmField.name}:${vmInfo.vmClass.type}
+            move/from16 v5, v$seekbarReg
+            if-eqz v5, :mpvrx_skip_dt_hide
+            move-object/from16 v5, p0
+            iget-object v5, v5, ${boxClass.type}->${vmField.name}:${vmInfo.vmClass.type}
             invoke-virtual {v5}, ${vmInfo.getGesturePrefsMethod}
             move-result-object v6
             iget-object v6, v6, ${prefsInfo.prefsClass.type}->${prefsInfo.dontShowSeekbarField}:${prefsInfo.boolPrefType}
@@ -701,7 +704,7 @@ private fun BytecodePatchContext.patchPlayerControls(
             invoke-static {v6, v5}, $EXTENSION_CLASS->shouldHideSeekbarOnDoubleTap(ZI)Z
             move-result v5
             if-eqz v5, :mpvrx_skip_dt_hide
-            const/4 v$seekbarReg, 0x0
+            const/16 v$seekbarReg, 0x0
             :mpvrx_skip_dt_hide
             nop
         """.trimIndent(),
@@ -838,18 +841,23 @@ private fun BytecodePatchContext.patchGestureHandler(
 
     // 2) Reverse double tap sides in Lnf4;->invokeSuspend
     val leftTapCallIdx = dtInsns.indexOfFirst {
-        it.opcode == Opcode.INVOKE_VIRTUAL &&
+        (it.opcode == Opcode.INVOKE_VIRTUAL || it.opcode == Opcode.INVOKE_VIRTUAL_RANGE) &&
             ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
                 mr.definingClass == vmInfo.vmClass.type && mr.name == vmInfo.handleLeftTapMethod.name
             }
     }
     val rightTapCallIdx = dtInsns.indexOfFirst {
-        it.opcode == Opcode.INVOKE_VIRTUAL &&
+        (it.opcode == Opcode.INVOKE_VIRTUAL || it.opcode == Opcode.INVOKE_VIRTUAL_RANGE) &&
             ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
                 mr.definingClass == vmInfo.vmClass.type && mr.name == vmInfo.handleRightTapMethod.name
             }
     }
-    val dtVmReg = (dtInsns[leftTapCallIdx] as FiveRegisterInstruction).registerC
+    val leftTapInsn = dtInsns[leftTapCallIdx]
+    val dtVmReg = if (leftTapInsn is RegisterRangeInstruction) {
+        leftTapInsn.startRegister
+    } else {
+        (leftTapInsn as FiveRegisterInstruction).registerC
+    }
     // Find the Lm95.Y(region, "right") call right before handleRightTap
     val regionCmpIdx = dtInsns.subList(0, rightTapCallIdx).indexOfLast {
         it.opcode == Opcode.INVOKE_STATIC &&
@@ -900,7 +908,8 @@ private fun BytecodePatchContext.patchGestureHandler(
     doubleTapMethod.addInstructions(
         regionCmpIdx,
         """
-            invoke-static {v$regionReg, v$dtVmReg}, ${gestureHandlerClass.type}->$dtReverseHelperName(Ljava/lang/String;${vmInfo.vmClass.type})Ljava/lang/String;
+            move-object/from16 v$scratchReg, v$dtVmReg
+            invoke-static {v$regionReg, v$scratchReg}, ${gestureHandlerClass.type}->$dtReverseHelperName(Ljava/lang/String;${vmInfo.vmClass.type})Ljava/lang/String;
             move-result-object v$regionReg
         """.trimIndent(),
     )
@@ -1150,9 +1159,12 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
     val screenMethod = GesturePreferencesScreenFingerprint.method
     val insns = screenMethod.instructions
 
-    val centerSubIdx = insns.indexOfFirst {
+    val targetStrIdx = insns.indexOfFirst {
+        it.opcode == Opcode.CONST && (it as NarrowLiteralInstruction).narrowLiteral == 0x7f130918
+    }
+    val centerSubIdx = insns.subList(0, targetStrIdx).indexOfLast {
         it.opcode == Opcode.IGET_OBJECT &&
-            (it as ReferenceInstruction).reference == prefsInfo.centerSubPosField
+            ((it as ReferenceInstruction).reference as FieldReference).definingClass == prefsInfo.prefsClass.type
     }
     val collectCall = (insns.drop(centerSubIdx).first {
         it.opcode == Opcode.INVOKE_STATIC &&
@@ -1229,13 +1241,10 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
             ((it as ReferenceInstruction).reference as MethodReference).parameterTypes.firstOrNull()?.toString() == "Ljava/lang/String;"
     } as ReferenceInstruction).reference as MethodReference
     val textInsns = textLambdaMethod.instructions
-    val unitType = (textInsns[
-        textInsns.indices.first {
-            textInsns[it].opcode == Opcode.SGET_OBJECT &&
-                it + 1 < textInsns.size &&
-                textInsns[it + 1].opcode == Opcode.RETURN_OBJECT
-        },
-    ] as ReferenceInstruction).reference as FieldReference
+    val retReg = (textInsns.first { it.opcode == Opcode.RETURN_OBJECT } as OneRegisterInstruction).registerA
+    val unitType = (textInsns.first {
+        it.opcode == Opcode.SGET_OBJECT && (it as OneRegisterInstruction).registerA == retReg
+    } as ReferenceInstruction).reference as FieldReference
 
     // Replace unit in toggleInvoke too (in case Lwtc; is obfuscated Unit)
     toggleInvoke.replaceInstruction(
@@ -1251,9 +1260,10 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
     textLambdaMethod.addInstructions(
         0,
         """
-            iget-byte v0, p0, ${textLambdaClass.type}->${textSwitchByteField.name}:B
+            move-object/from16 v0, p0
+            iget-byte v0, v0, ${textLambdaClass.type}->${textSwitchByteField.name}:B
             if-gez v0, :mpvrx_orig_text
-            move-object v1, p1
+            move-object/from16 v1, p1
             check-cast v1, $composerType
             const/4 v2, -0x1
             if-ne v0, v2, :tx_2
@@ -1328,7 +1338,10 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
     val composerReg = 7
     val modifierEmptyField = insns.subList(0, centerSubIdx).last {
         it.opcode == Opcode.SGET_OBJECT &&
-            ((it as ReferenceInstruction).reference as FieldReference).type == switchPrefRef.parameterTypes[9].toString()
+            ((it as ReferenceInstruction).reference as FieldReference).let { fr ->
+                fr.name == "a" &&
+                    mutableClassDefBy(fr.type).interfaces.contains(switchPrefRef.parameterTypes[9].toString())
+            }
     }.let { (it as ReferenceInstruction).reference as FieldReference }
 
     fun switchPrefBlock(
@@ -1407,7 +1420,7 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
     val zjaType = zjaCtor.definingClass
     val screenObjField = searchInsns.subList(0, gesturesIdx).last {
         it.opcode == Opcode.SGET_OBJECT &&
-            ((it as ReferenceInstruction).reference as FieldReference).type == zjaCtor.parameterTypes[5].toString()
+            ((it as ReferenceInstruction).reference as FieldReference).name == "INSTANCE"
     }.let { (it as ReferenceInstruction).reference as FieldReference }
 
     fun addSearchPrefBlock(titleKey: String, keywords: List<String>): String {
