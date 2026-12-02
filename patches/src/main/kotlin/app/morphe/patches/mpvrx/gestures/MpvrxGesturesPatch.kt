@@ -1256,7 +1256,7 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
     )
 
     // Add helper on textLambdaClass to render string with Text(...)
-    val composerType = textCallRef.parameterTypes[19].toString()
+    val composerType = textCallRef.parameterTypes[textCallRef.parameterTypes.size - 4].toString()
     textLambdaMethod.addInstructions(
         0,
         """
