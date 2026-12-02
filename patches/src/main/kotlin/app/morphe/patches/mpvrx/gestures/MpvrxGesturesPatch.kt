@@ -176,10 +176,11 @@ private fun BytecodePatchContext.patchGesturePreferences(): GesturePrefsInfo {
         )
     }
 
-    val returnIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+    // Insert right after "use_single_tap_for_center"'s iput-object so p1 (Lum) is guaranteed live and not yet reused by R8
+    val insertIdx = insns.indices.drop(centerSingleTapIdx).first { insns[it].opcode == Opcode.IPUT_OBJECT } + 1
     val pClass = prefsClass.type
     initMethod.addInstructions(
-        returnIdx,
+        insertIdx,
         """
             const-string v0, "use_single_tap_for_left_right"
             const/4 v1, 0x1
@@ -222,6 +223,9 @@ private fun BytecodePatchContext.patchGesturePreferences(): GesturePrefsInfo {
             invoke-virtual {p1, v1, v2, v0, v3}, $enumCreateRef
             move-result-object v1
             iput-object v1, p0, $pClass->$rightSingleTapField:$enumPrefType
+
+            const/4 v1, 0x1
+            const/4 v2, 0x0
         """.trimIndent(),
     )
 
@@ -685,8 +689,7 @@ private fun BytecodePatchContext.patchPlayerControls(
         """
             move/from16 v5, v$seekbarReg
             if-eqz v5, :mpvrx_skip_dt_hide
-            move-object/from16 v5, p0
-            iget-object v5, v5, ${boxClass.type}->${vmField.name}:${vmInfo.vmClass.type}
+            iget-object v5, v0, ${boxClass.type}->${vmField.name}:${vmInfo.vmClass.type}
             invoke-virtual {v5}, ${vmInfo.getGesturePrefsMethod}
             move-result-object v6
             iget-object v6, v6, ${prefsInfo.prefsClass.type}->${prefsInfo.dontShowSeekbarField}:${prefsInfo.boolPrefType}
