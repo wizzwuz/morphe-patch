@@ -27,16 +27,6 @@ internal object PlayerViewModelStepChapterFingerprint : Fingerprint(
     ),
 )
 
-internal object PlayerViewModelSeekToChapterFingerprint : Fingerprint(
-    returnType = "V",
-    parameters = listOf("L"),
-    filters = listOf(
-        opcode(Opcode.MUL_FLOAT_2ADDR),
-        string("absolute+exact"),
-        string("seek"),
-    ),
-)
-
 internal object PlayerUpdatesShowTextToStringFingerprint : Fingerprint(
     name = "toString",
     returnType = "Ljava/lang/String;",

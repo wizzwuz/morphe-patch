@@ -81,8 +81,7 @@ private data class PlayerVmInfo(
     val handleRightTapMethod: MutableMethod,
     val handleCenterTapMethod: MutableMethod,
     val seekStateField: FieldReference,
-    val stateFlowWrapperValueField: FieldReference,
-    val stateFlowGetValueMethod: MethodReference,
+    val seekStateGetValueMethod: MethodReference,
     val seekStateClass: String,
     val seekStateAmountField: FieldReference,
     val handleLeftSingleTapName: String,
@@ -250,7 +249,6 @@ private fun BytecodePatchContext.patchGesturePreferences(): GesturePrefsInfo {
 private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInfo): PlayerVmInfo {
     val vmClass = PlayerViewModelStepChapterFingerprint.classDef
     val stepMethod = PlayerViewModelStepChapterFingerprint.method
-    val seekToChapterMethod = PlayerViewModelSeekToChapterFingerprint.method
     val showTextClass = PlayerUpdatesShowTextToStringFingerprint.classDef
     val seekStateClass = SeekStateToStringFingerprint.classDef
 
@@ -326,11 +324,12 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
     val pairFirstField = pairClassDef.fields.first { it.name == "a" }
     val pairSecondField = pairClassDef.fields.first { it.name == "b" }
 
-    val segmentType = ((stepInsns.first {
+    val listCastIdx = stepInsns.indexOfFirst {
+        it.opcode == Opcode.CHECK_CAST && ((it as ReferenceInstruction).reference as TypeReference).type == "Ljava/util/List;"
+    }
+    val segmentType = ((stepInsns.drop(listCastIdx + 1).first {
         it.opcode == Opcode.CHECK_CAST &&
-            ((it as ReferenceInstruction).reference as TypeReference).type.let { t ->
-                t != "Ljava/util/List;" && t != "Ljava/lang/Number;" && t.startsWith("L")
-            }
+            ((it as ReferenceInstruction).reference as TypeReference).type.startsWith("L")
     } as ReferenceInstruction).reference as TypeReference).type
     val segmentClass = mutableClassDefBy(segmentType)
     val segmentStartField = segmentClass.fields.first { it.type == "F" }
@@ -338,10 +337,13 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
     val segmentZeroField = segmentClass.fields.first {
         (it.accessFlags and AccessFlags.STATIC.value) != 0 && it.type == segmentClass.type
     }
+    val seekToChapterMethod = (stepInsns.last {
+        it.opcode == Opcode.INVOKE_VIRTUAL &&
+            ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                mr.definingClass == vmClass.type && mr.parameterTypes.map { p -> p.toString() } == listOf(segmentType)
+            }
+    } as ReferenceInstruction).reference as MethodReference
 
-    val listCastIdx = stepInsns.indexOfFirst {
-        it.opcode == Opcode.CHECK_CAST && ((it as ReferenceInstruction).reference as TypeReference).type == "Ljava/util/List;"
-    }
     val playbackChaptersField = (stepInsns.subList(0, listCastIdx).last {
         it.opcode == Opcode.IGET_OBJECT &&
             ((it as ReferenceInstruction).reference as FieldReference).definingClass == vmClass.type
@@ -377,16 +379,25 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
     } as ReferenceInstruction).reference as MethodReference
 
     val seekStateAmountField = seekStateClass.fields.first { it.type == "I" }
-    val seekStateField = vmClass.fields.first { f ->
-        f.type == playbackChaptersField.type &&
-            vmClass.methods.any { m ->
-                m.instructions.any { it.opcode == Opcode.IGET_OBJECT && (it as ReferenceInstruction).reference == f } &&
-                    m.instructions.any {
-                        it.opcode == Opcode.CHECK_CAST &&
-                            ((it as ReferenceInstruction).reference as TypeReference).type == seekStateClass.type
-                    }
-            }
+    val seekStateUsageMethod = vmClass.methods.first { m ->
+        m.instructions.any {
+            it.opcode == Opcode.CHECK_CAST &&
+                ((it as ReferenceInstruction).reference as TypeReference).type == seekStateClass.type
+        }
     }
+    val seekStateUsageInsns = seekStateUsageMethod.instructions
+    val seekStateCastIdx = seekStateUsageInsns.indexOfFirst {
+        it.opcode == Opcode.CHECK_CAST &&
+            ((it as ReferenceInstruction).reference as TypeReference).type == seekStateClass.type
+    }
+    val seekStateField = (seekStateUsageInsns.subList(0, seekStateCastIdx).last {
+        it.opcode == Opcode.IGET_OBJECT &&
+            ((it as ReferenceInstruction).reference as FieldReference).definingClass == vmClass.type
+    } as ReferenceInstruction).reference as FieldReference
+    val seekStateGetValueMethod = (seekStateUsageInsns.subList(0, seekStateCastIdx).last {
+        it.opcode == Opcode.INVOKE_VIRTUAL &&
+            ((it as ReferenceInstruction).reference as MethodReference).returnType == "Ljava/lang/Object;"
+    } as ReferenceInstruction).reference as MethodReference
 
     val audiobookCheck = stepInsns.indexOfFirst { it.opcode == Opcode.CMP_LONG }
     val audiobookBookObj = (stepInsns.subList(0, audiobookCheck).last {
@@ -397,8 +408,11 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
             ((it as ReferenceInstruction).reference as MethodReference).returnType == "J"
     } as ReferenceInstruction).reference as MethodReference
 
-    val itemType = ((stepInsns.first {
-        it.opcode == Opcode.CHECK_CAST && ((it as ReferenceInstruction).reference as TypeReference).type != "Ljava/lang/Number;"
+    val numCastIdx = stepInsns.indexOfFirst {
+        it.opcode == Opcode.CHECK_CAST && ((it as ReferenceInstruction).reference as TypeReference).type == "Ljava/lang/Number;"
+    }
+    val itemType = ((stepInsns.subList(0, numCastIdx).last {
+        it.opcode == Opcode.CHECK_CAST
     } as ReferenceInstruction).reference as TypeReference).type
     val itemClass = mutableClassDefBy(itemType)
     val itemAudiobookField = itemClass.fields.first { f ->
@@ -628,8 +642,7 @@ private fun BytecodePatchContext.patchPlayerViewModel(prefsInfo: GesturePrefsInf
         handleRightTapMethod = handleRightTapMethod,
         handleCenterTapMethod = handleCenterTapMethod,
         seekStateField = seekStateField,
-        stateFlowWrapperValueField = stateFlowWrapperValueField,
-        stateFlowGetValueMethod = stateFlowGetValueMethod,
+        seekStateGetValueMethod = seekStateGetValueMethod,
         seekStateClass = seekStateClass.type,
         seekStateAmountField = seekStateAmountField,
         handleLeftSingleTapName = handleLeftSingleTapName,
@@ -650,10 +663,10 @@ private fun BytecodePatchContext.patchPlayerControls(
     val seekbarBoolSetIdx = insns.indices.first { idx ->
         idx >= 25 &&
             idx + 2 < insns.size &&
-            insns[idx].opcode == Opcode.CONST_4 &&
+            (insns[idx].opcode == Opcode.CONST_4 || insns[idx].opcode == Opcode.CONST_16) &&
             (insns[idx] as NarrowLiteralInstruction).narrowLiteral == 1 &&
             insns[idx + 1].opcode == Opcode.GOTO &&
-            insns[idx + 2].opcode == Opcode.CONST_4 &&
+            (insns[idx + 2].opcode == Opcode.CONST_4 || insns[idx + 2].opcode == Opcode.CONST_16) &&
             (insns[idx + 2] as NarrowLiteralInstruction).narrowLiteral == 0 &&
             (insns[idx] as OneRegisterInstruction).registerA == (insns[idx + 2] as OneRegisterInstruction).registerA &&
             insns.subList(idx - 25, idx).any {
@@ -681,9 +694,7 @@ private fun BytecodePatchContext.patchPlayerControls(
             move-result v6
             if-eqz v6, :mpvrx_skip_dt_hide
             iget-object v5, v5, ${vmInfo.vmClass.type}->${vmInfo.seekStateField.name}:${vmInfo.seekStateField.type}
-            iget-object v5, v5, ${vmInfo.stateFlowWrapperValueField}
-            check-cast v5, ${vmInfo.stateFlowGetValueMethod.definingClass}
-            invoke-virtual {v5}, ${vmInfo.stateFlowGetValueMethod}
+            invoke-virtual {v5}, ${vmInfo.seekStateGetValueMethod}
             move-result-object v5
             check-cast v5, ${vmInfo.seekStateClass}
             iget v5, v5, ${vmInfo.seekStateAmountField}
@@ -1213,9 +1224,14 @@ private fun BytecodePatchContext.patchPreferencesUi(prefsInfo: GesturePrefsInfo)
         it.opcode == Opcode.INVOKE_STATIC_RANGE &&
             ((it as ReferenceInstruction).reference as MethodReference).parameterTypes.firstOrNull()?.toString() == "Ljava/lang/String;"
     } as ReferenceInstruction).reference as MethodReference
-    val unitType = textLambdaMethod.instructions.first {
-        it.opcode == Opcode.SGET_OBJECT
-    }.let { (it as ReferenceInstruction).reference as FieldReference }
+    val textInsns = textLambdaMethod.instructions
+    val unitType = (textInsns[
+        textInsns.indices.first {
+            textInsns[it].opcode == Opcode.SGET_OBJECT &&
+                it + 1 < textInsns.size &&
+                textInsns[it + 1].opcode == Opcode.RETURN_OBJECT
+        },
+    ] as ReferenceInstruction).reference as FieldReference
 
     // Replace unit in toggleInvoke too (in case Lwtc; is obfuscated Unit)
     toggleInvoke.replaceInstruction(
