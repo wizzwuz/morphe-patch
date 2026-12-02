@@ -12,9 +12,9 @@ internal object GesturePreferencesConstructorFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("L"),
     filters = listOf(
-        string("use_single_tap_for_center"),
         string("show_seekbar_during_horizontal_seeking"),
         string("center_drag_gesture"),
+        string("use_single_tap_for_center"),
     ),
 )
 
@@ -22,8 +22,8 @@ internal object PlayerViewModelStepChapterFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("I"),
     filters = listOf(
-        literal(3000.0f),
         literal(1000.0f),
+        literal(3000.0f),
     ),
 )
 
@@ -31,9 +31,9 @@ internal object PlayerViewModelSeekToChapterFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("L"),
     filters = listOf(
+        opcode(Opcode.MUL_FLOAT_2ADDR),
         string("absolute+exact"),
         string("seek"),
-        opcode(Opcode.MUL_FLOAT),
     ),
 )
 
@@ -76,8 +76,8 @@ internal object GesturePreferencesScreenFingerprint : Fingerprint(
     returnType = "Ljava/lang/Object;",
     parameters = listOf("Ljava/lang/Object;", "Ljava/lang/Object;", "Ljava/lang/Object;"),
     filters = listOf(
-        literal(0x7f130918),
         literal(0x7f13083e),
+        literal(0x7f130918),
     ),
 )
 
@@ -95,8 +95,8 @@ internal object SearchablePreferencesFingerprint : Fingerprint(
     name = "<clinit>",
     returnType = "V",
     filters = listOf(
-        string("Gestures"),
         string("confirm"),
         string("playback"),
+        string("Gestures"),
     ),
 )
