@@ -26,7 +26,7 @@ private object SourceBundleSortFingerprint : Fingerprint(
 
 @Suppress("unused")
 val customSortOptionsPatch = bytecodePatch(
-    name = "Custom sort options",
+    name = "advance sort",
     description = "Universal patch for custom sort options across all Morphe Manager versions.",
     default = true,
 ) {
