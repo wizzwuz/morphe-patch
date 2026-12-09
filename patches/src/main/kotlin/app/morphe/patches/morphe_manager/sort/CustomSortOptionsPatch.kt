@@ -1230,8 +1230,40 @@ private fun BytecodePatchContext.patchExpertModeDialog(
     // Generate helper methods on ExpertModeDialogKt to unpack Lambda13 & ExpertPatchSelection safely
     val bundleField = lambda13Class.fields.firstOrNull { it.type == PATCH_BUNDLE_SCOPED }
         ?: throw PatchException("headBundle field missing on ${lambda13Class.type}")
-    val filteredMapField = lambda13Class.fields.firstOrNull { it.type == "Ljava/util/Map;" }
-        ?: throw PatchException("filteredPatchesByUid field missing on ${lambda13Class.type}")
+
+    // Lambda13 has two Map fields (filteredPatchesByUid before PatchSectionState, and pageListStates after).
+    // Resolve the exact field assigned from the first Map parameter in Lambda13.<init>.
+    val initMethod = lambda13Class.methods.firstOrNull {
+        it.name == "<init>" && it.parameterTypes.size == contentInitRef.parameterTypes.size
+    } ?: throw PatchException("Constructor missing on ${lambda13Class.type}")
+    val initImpl = initMethod.implementation ?: throw PatchException("Constructor has no implementation on ${lambda13Class.type}")
+    val initParamTypes = initMethod.parameterTypes.map { it.toString() }
+    val initTotalParamRegs = 1 + initParamTypes.sumOf { if (it == "J" || it == "D") 2 else 1 }
+    val initPStart = initImpl.registerCount - initTotalParamRegs
+    var firstMapParamReg = -1
+    var curReg = initPStart + 1 // skip p0 (this)
+    for (pType in initParamTypes) {
+        if (pType == "Ljava/util/Map;") {
+            firstMapParamReg = curReg
+            break
+        }
+        curReg += if (pType == "J" || pType == "D") 2 else 1
+    }
+    if (firstMapParamReg < 0) throw PatchException("Map parameter missing on ${lambda13Class.type}.<init>")
+    val filteredMapField = initImpl.instructions.firstNotNullOfOrNull { insn ->
+        if (insn.opcode == Opcode.IPUT_OBJECT) {
+            val tr = insn as TwoRegisterInstruction
+            val fr = (insn as ReferenceInstruction).reference as com.android.tools.smali.dexlib2.iface.reference.FieldReference
+            if (tr.registerA == firstMapParamReg && fr.definingClass == lambda13Class.type && fr.type == "Ljava/util/Map;") {
+                fr
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+    } ?: throw PatchException("filteredPatchesByUid field missing on ${lambda13Class.type}")
+
     val sectionField = lambda13Class.fields.firstOrNull { it.type == PATCH_SECTION_STATE }
         ?: throw PatchException("patchSections field missing on ${lambda13Class.type}")
     val lockField = lambda13Class.fields.firstOrNull { it.type == FUNCTION1 }
