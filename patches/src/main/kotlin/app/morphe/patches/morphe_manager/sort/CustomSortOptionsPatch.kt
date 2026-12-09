@@ -53,7 +53,7 @@ private const val FUNCTION3 = "Lkotlin/jvm/functions/Function3;"
 val customSortOptionsPatch = bytecodePatch(
     name = "advance sort",
     description = "Universal patch adding custom sort and bulk-select dropdown options (Select all, Select none, Show non-selected, New patches) to Morphe Manager.",
-    default = true,
+    default = false,
 ) {
     extendWith("extensions/extension.mpe")
 
