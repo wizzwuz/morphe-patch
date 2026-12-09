@@ -27,6 +27,8 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 
 private const val SORT_EXT = "Lapp/morphe/extension/manager/SortExtension;"
 private const val SORT_CALLBACK = "Lapp/morphe/extension/manager/SortCallback;"
+private const val SORT_CALLBACK2 = "Lapp/morphe/extension/manager/SortCallback2;"
+private const val SORT_CALLBACK3 = "Lapp/morphe/extension/manager/SortCallback3;"
 private const val BRIDGE_IMPL = "Lapp/morphe/extension/manager/ManagerBridgeImpl;"
 private const val EXPERT_DIALOG_KT = "Lapp/morphe/manager/ui/screen/home/ExpertModeDialogKt;"
 private const val EXPERT_SELECTION = "Lapp/morphe/manager/ui/screen/home/ExpertPatchSelection;"
@@ -299,21 +301,16 @@ private fun BytecodePatchContext.resolveTargetApis(): ResolvedApis {
 }
 
 private fun BytecodePatchContext.wireSortCallback() {
-    val callbackClass = mutableClassDefBy(SORT_CALLBACK)
-    val kindField = callbackClass.fields.first { it.name == "kind" }
-
-    for (iface in listOf(FUNCTION0, FUNCTION2, FUNCTION3)) {
-        if (!callbackClass.interfaces.contains(iface)) {
-            callbackClass.interfaces.add(iface)
+    fun wireSingleArity(classType: String, iface: String, params: List<String>, regCount: Int, smali: String) {
+        val cbClass = mutableClassDefBy(classType)
+        if (!cbClass.interfaces.contains(iface)) {
+            cbClass.interfaces.add(iface)
         }
-    }
-
-    fun addInvokeMethod(params: List<String>, regCount: Int, smali: String) {
         val impl = MutableMethodImplementation(regCount)
         impl.addInstruction(0, BuilderInstruction10x(Opcode.RETURN_VOID))
         val m = MutableMethod(
             ImmutableMethod(
-                SORT_CALLBACK,
+                classType,
                 "invoke",
                 params.mapIndexed { i, t -> ImmutableMethodParameter(t, null, "p$i") },
                 "Ljava/lang/Object;",
@@ -325,21 +322,25 @@ private fun BytecodePatchContext.wireSortCallback() {
         )
         m.addInstructions(0, smali.trimIndent())
         m.implementation!!.removeInstruction(m.implementation!!.instructions.size - 1)
-        callbackClass.methods.add(m)
+        cbClass.methods.add(m)
     }
 
-    addInvokeMethod(
+    wireSingleArity(
+        SORT_CALLBACK,
+        FUNCTION0,
         emptyList(),
         2,
         """
-            iget v0, p0, $SORT_CALLBACK->${kindField.name}:I
+            iget v0, p0, $SORT_CALLBACK->kind:I
             invoke-static {v0}, $SORT_EXT->onAction(I)V
             sget-object v0, Lkotlin/Unit;->INSTANCE:Lkotlin/Unit;
             return-object v0
         """,
     )
 
-    addInvokeMethod(
+    wireSingleArity(
+        SORT_CALLBACK2,
+        FUNCTION2,
         listOf("Ljava/lang/Object;", "Ljava/lang/Object;"),
         4,
         """
@@ -352,11 +353,13 @@ private fun BytecodePatchContext.wireSortCallback() {
         """,
     )
 
-    addInvokeMethod(
+    wireSingleArity(
+        SORT_CALLBACK3,
+        FUNCTION3,
         listOf("Ljava/lang/Object;", "Ljava/lang/Object;", "Ljava/lang/Object;"),
         6,
         """
-            iget v0, p0, $SORT_CALLBACK->${kindField.name}:I
+            iget v0, p0, $SORT_CALLBACK3->kind:I
             check-cast p3, Ljava/lang/Integer;
             invoke-virtual {p3}, Ljava/lang/Integer;->intValue()I
             move-result v1
@@ -653,9 +656,9 @@ private fun BytecodePatchContext.wireManagerBridgeImpl(apis: ResolvedApis) {
             invoke-interface {v0}, ${apis.composerEndRestartGroup}
             move-result-object v0
             if-eqz v0, :done
-            new-instance v1, $SORT_CALLBACK
+            new-instance v1, $SORT_CALLBACK2
             move/from16 v2, p2
-            invoke-direct {v1, v2}, $SORT_CALLBACK-><init>(I)V
+            invoke-direct {v1, v2}, $SORT_CALLBACK2-><init>(I)V
             invoke-interface {v0, v1}, ${apis.scopeUpdateScopeUpdateScope}
             :done
             return-void
@@ -952,9 +955,9 @@ private fun BytecodePatchContext.wireManagerBridgeImpl(apis: ResolvedApis) {
         """
             move-object/from16 v4, p1
             check-cast v4, $COMPOSER
-            new-instance v0, $SORT_CALLBACK
+            new-instance v0, $SORT_CALLBACK3
             move/from16 v1, p4
-            invoke-direct {v0, v1}, $SORT_CALLBACK-><init>(I)V
+            invoke-direct {v0, v1}, $SORT_CALLBACK3-><init>(I)V
             const v1, 0x534f5256
             const/4 v2, 0x1
             const/16 v3, 0x36
@@ -1068,9 +1071,9 @@ private fun BytecodePatchContext.wireManagerBridgeImpl(apis: ResolvedApis) {
         """
             move-object/from16 v2, p1
             check-cast v2, $COMPOSER
-            new-instance v0, $SORT_CALLBACK
+            new-instance v0, $SORT_CALLBACK3
             move/from16 v1, p3
-            invoke-direct {v0, v1}, $SORT_CALLBACK-><init>(I)V
+            invoke-direct {v0, v1}, $SORT_CALLBACK3-><init>(I)V
             const v1, 0x534f5257
             const/4 v3, 0x1
             const/16 v4, 0x36
