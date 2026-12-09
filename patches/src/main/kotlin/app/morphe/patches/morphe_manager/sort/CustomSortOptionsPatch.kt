@@ -989,9 +989,10 @@ private fun BytecodePatchContext.wireManagerBridgeImpl(apis: ResolvedApis) {
                     }
                 }
                 FUNCTION0 -> {
-                    appendLine("new-instance v$idx, $SORT_CALLBACK")
-                    appendLine("move/from16 v$tmpMenuReg1, p3")
-                    appendLine("invoke-direct {v$idx, v$tmpMenuReg1}, $SORT_CALLBACK-><init>(I)V")
+                    appendLine("new-instance v$tmpMenuReg1, $SORT_CALLBACK")
+                    appendLine("move/from16 v$tmpMenuReg2, p3")
+                    appendLine("invoke-direct/range {v$tmpMenuReg1 .. v$tmpMenuReg2}, $SORT_CALLBACK-><init>(I)V")
+                    appendLine("move-object/from16 v$idx, v$tmpMenuReg1")
                 }
                 MODIFIER -> {
                     appendLine("sget-object v$idx, Landroidx/compose/ui/Modifier;->Companion:Landroidx/compose/ui/Modifier${'$'}Companion;")
@@ -1085,6 +1086,7 @@ private fun BytecodePatchContext.wireManagerBridgeImpl(apis: ResolvedApis) {
     val confirmParams = apis.confirmDialogMethod.parameterTypes.map { it.toString() }
     val paramCountBeforeComposer = confirmParams.indexOf(COMPOSER)
     val confirmTmpReg = confirmParams.size
+    val confirmTmpReg2 = confirmParams.size + 1
     var defaultMask = 0
     for (idx in 7 until paramCountBeforeComposer) {
         defaultMask = defaultMask or (1 shl (idx - 1))
@@ -1108,9 +1110,10 @@ private fun BytecodePatchContext.wireManagerBridgeImpl(apis: ResolvedApis) {
                 }
                 FUNCTION0 -> {
                     val regAction = if (fn0Idx == 0) "p6" else "p7"
-                    appendLine("new-instance v$idx, $SORT_CALLBACK")
-                    appendLine("move/from16 v$confirmTmpReg, $regAction")
-                    appendLine("invoke-direct {v$idx, v$confirmTmpReg}, $SORT_CALLBACK-><init>(I)V")
+                    appendLine("new-instance v$confirmTmpReg, $SORT_CALLBACK")
+                    appendLine("move/from16 v$confirmTmpReg2, $regAction")
+                    appendLine("invoke-direct/range {v$confirmTmpReg .. v$confirmTmpReg2}, $SORT_CALLBACK-><init>(I)V")
+                    appendLine("move-object/from16 v$idx, v$confirmTmpReg")
                     fn0Idx++
                 }
                 "Ljava/lang/CharSequence;" -> {
